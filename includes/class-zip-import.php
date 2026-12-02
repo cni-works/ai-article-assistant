@@ -158,17 +158,27 @@ final class ZipImport {
 		) );
 		foreach ( $ids as $id ) {
 			$id = (int) $id;
+			$post = get_post( $id );
+			if ( 'image' === $kind && $post && 'attachment' === $post->post_type && 'trash' !== $post->post_status
+				&& current_user_can( 'edit_post', $id ) && get_post_meta( $id, self::META, true ) === $identity
+				&& ! wp_get_attachment_metadata( $id )
+				&& ! is_wp_error( self::registered_file( get_attached_file( $id ), get_post_mime_type( $id ), $kind ) ) ) {
+				// Resume an interrupted metadata-generation step without inserting a second attachment.
+				if ( ! function_exists( 'wp_generate_attachment_metadata' ) ) { require_once ABSPATH . 'wp-admin/includes/image.php'; }
+				wp_update_attachment_metadata( $id, wp_generate_attachment_metadata( $id, get_attached_file( $id ) ) );
+			}
 			$media = Media::attachment( $id, $kind );
-			if ( $media && $entry['mime'] === $media['mime'] && get_post_meta( $id, self::META, true ) === $identity ) { return $id; }
+			if ( $media && get_post_meta( $id, self::META, true ) === $identity ) { return $id; }
 		}
 
 		if ( ! function_exists( 'wp_generate_attachment_metadata' ) ) { require_once ABSPATH . 'wp-admin/includes/image.php'; }
 		$upload = array( 'name' => $entry['name'], 'type' => $entry['mime'], 'tmp_name' => $entry['temp'], 'size' => $entry['size'], 'error' => UPLOAD_ERR_OK );
 		$file = wp_handle_sideload( $upload, array( 'test_form' => false, 'mimes' => get_allowed_mime_types() ) );
 		if ( isset( $file['error'] ) ) { return new \WP_Error( 'zip_media', $entry['name'] . ' の登録に失敗しました。 ' . $file['error'] ); }
-		if ( $file['type'] !== $entry['mime'] ) {
-			wp_delete_file( $file['file'] );
-			return new \WP_Error( 'zip_media', $entry['name'] . ' の形式がメディア登録時に変わりました。' );
+		$valid = self::registered_file( $file['file'], $file['type'], $kind );
+		if ( is_wp_error( $valid ) ) {
+			// A third-party upload hook may have changed the path. Do not delete a file of unknown ownership.
+			return $valid;
 		}
 		$id = wp_insert_attachment( wp_slash( array(
 			'post_title' => sanitize_text_field( pathinfo( $entry['name'], PATHINFO_FILENAME ) ),
@@ -185,5 +195,39 @@ final class ZipImport {
 			return new \WP_Error( 'zip_media_record', $entry['name'] . ' の登録結果を確認できません。メディアライブラリを確認してください（ID ' . $id . '）。' );
 		}
 		return (int) $id;
+	}
+
+	/** Validate the current file, independently of the ZIP source name/hash/type. */
+	private static function registered_file( $path, $mime, string $kind ) {
+		if ( ! is_string( $path ) || '' === $path || ! is_file( $path ) || ! is_readable( $path ) || ! class_exists( \finfo::class ) ) {
+			return new \WP_Error( 'zip_media_file', '登録後の資料ファイルが存在しないか、読み取れません。メディアライブラリを確認してください。' );
+		}
+		$types = 'image' === $kind ? array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' ) : array( 'application/pdf' );
+		$check = wp_check_filetype_and_ext( $path, basename( $path ) );
+		$info = new \finfo( FILEINFO_MIME_TYPE );
+		if ( ! in_array( $mime, $types, true ) || $info->file( $path ) !== $mime || ( $check['type'] ?? false ) !== $mime
+			|| strtolower( (string) ( $check['ext'] ?? '' ) ) !== strtolower( pathinfo( $path, PATHINFO_EXTENSION ) ) ) {
+			return new \WP_Error( 'zip_media_file', '登録後の資料の拡張子・MIME・実ファイル形式が一致しないか、許可されていない形式です。' );
+		}
+		if ( 'pdf' === $kind ) { return array(); }
+		$image = @getimagesize( $path );
+		if ( ! $image || wp_get_image_mime( $path ) !== $mime || $image['mime'] !== $mime || $image[0] < 1 || $image[1] < 1 ) {
+			return new \WP_Error( 'zip_media_file', '登録後の画像を確認できません。破損やメディア情報を確認してください。' );
+		}
+		return $image;
+	}
+
+	/** Only ZIP-owned attachments opt into this check; manually selected media retain their existing behavior. */
+	public static function attachment_valid( int $id, string $kind ): bool {
+		$path = get_attached_file( $id );
+		$image = self::registered_file( $path, get_post_mime_type( $id ), $kind );
+		if ( is_wp_error( $image ) ) { return false; }
+		if ( 'pdf' === $kind ) { return true; }
+		$metadata = wp_get_attachment_metadata( $id );
+		return is_array( $metadata ) && is_string( $metadata['file'] ?? null )
+			&& is_numeric( $metadata['width'] ?? null ) && is_numeric( $metadata['height'] ?? null )
+			&& (int) $metadata['width'] === $image[0]
+			&& (int) ( $metadata['height'] ?? 0 ) === $image[1]
+			&& basename( str_replace( '\\', '/', $metadata['file'] ?? '' ) ) === basename( str_replace( '\\', '/', $path ) );
 	}
 }

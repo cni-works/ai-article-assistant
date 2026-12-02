@@ -21,6 +21,7 @@ final class Media {
 		if ( ! $post || 'attachment' !== $post->post_type || 'trash' === $post->post_status ) { return null; }
 		$mime = get_post_mime_type( $id );
 		if ( 'image' === $kind ? ! in_array( $mime, array( 'image/jpeg', 'image/png', 'image/gif', 'image/webp' ), true ) : 'application/pdf' !== $mime ) { return null; }
+		if ( get_post_meta( $id, ZipImport::META, true ) && ! ZipImport::attachment_valid( $id, $kind ) ) { return null; }
 		$url = 'image' === $kind ? wp_get_attachment_image_url( $id, 'full' ) : wp_get_attachment_url( $id );
 		if ( ! is_string( $url ) || ! preg_match( '~^https?://~i', $url ) ) { return null; }
 		try { $url = Blocks::url( $url ); } catch ( \InvalidArgumentException $error ) { return null; }

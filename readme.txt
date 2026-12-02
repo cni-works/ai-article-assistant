@@ -3,7 +3,7 @@ Contributors: CNI
 Tags: writing, draft, editorial
 Requires at least: 6.3
 Requires PHP: 8.0
-Stable tag: 0.1.4
+Stable tag: 0.1.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -157,6 +157,11 @@ UTF-8、1MB以下、1回20記事までです。本文は構造化JSONとし、�
 STEP3はCSV読み込みと画像・PDFの配置、STEP4は投稿先・分類・画像状態を確認して下書き保存です。完成イメージを大きく表示せず、必要なら本文と画像配置を開いて確認できます。テーマ適用後の表示・編集・保存は登録後の標準エディターで確認します。今回の変更は実WordPressと実ChatGPT対話では未検証です。
 
 == Changelog ==
+
+= 0.1.5 =
+* ZIP取り込みでPNGからJPEG・WebPなどへの正常な画像変換、リサイズ、改名に対応しました。元ファイルの検証に加え、登録後の実ファイル・MIME・メタデータを確認します。
+* 変換済み画像を同じAttachment IDで再利用し、メタデータ生成が中断した場合も再開できます。
+* 登録後に最適化された画像のプレビューと保存に現在のメディア情報を使います。破損・消失・不整合や記事・設定の変更は引き続き検出します。
 
 = 0.1.4 =
 * 記事CSV v2・画像・PDFを含むZIPを直接取り込み、一意に一致する資料を自動で対応付けます。

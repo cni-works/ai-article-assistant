@@ -140,7 +140,11 @@ final class CsvValidator {
 			} catch ( \JsonException $error ) { $errors[] = $line . '行目：JSONの形式が正しくありません。'; }
 			catch ( \InvalidArgumentException $error ) { $errors[] = $line . '行目：' . $error->getMessage(); }
 		}
+		return array( 'items' => $items, 'errors' => $errors, 'conflict_ids' => $conflict_ids, 'fingerprint' => self::fingerprint( $items, $site ) );
+	}
+
+	public static function fingerprint( array $items, array $site ): string {
 		$quality = array_intersect_key( $site, array_flip( array( 'min_section', 'min_article', 'forbidden_words', 'locked_rules', 'publication_checks' ) ) );
-		return array( 'items' => $items, 'errors' => $errors, 'conflict_ids' => $conflict_ids, 'fingerprint' => hash( 'sha256', wp_json_encode( array( $items, $quality ) ) ) );
+		return hash( 'sha256', wp_json_encode( array( $items, $quality ) ) );
 	}
 }

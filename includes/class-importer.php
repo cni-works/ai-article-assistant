@@ -128,6 +128,47 @@ final class Importer {
 		foreach ( $check['items'] ?? array() as $item ) { foreach ( $item['media'] ?? array() as $media ) { if ( ! empty( $media['is_placeholder'] ) ) { return true; } } } return false;
 	}
 
+	/** Permit only current, validated ZIP image derivatives on the same attachment IDs. */
+	private static function media_only_change( array $stage, array $check, array $rows ): bool {
+		if ( empty( $stage['zip'] ) || $check['errors'] || count( $check['items'] ) !== count( $stage['check']['items'] ) ) { return false; }
+		$expected = $check['items'];
+		$live_fields = array_flip( array( 'url', 'filename', 'mime', 'modified_gmt' ) );
+		foreach ( $expected as $index => &$item ) {
+			$old = $stage['check']['items'][ $index ];
+			if ( array_keys( $item['media'] ) !== array_keys( $old['media'] ) ) { return false; }
+			foreach ( $item['media'] as $ref => &$media ) {
+				$prior = $old['media'][ $ref ];
+				if ( $media === $prior ) { continue; }
+				$id = (int) ( $media['attachment_id'] ?? 0 );
+				if ( 'image' !== $media['kind'] || 'available' !== $media['status'] || ! $id
+					|| ! get_post_meta( $id, ZipImport::META, true )
+					|| array_diff_key( $media, $live_fields ) !== array_diff_key( $prior, $live_fields ) ) { return false; }
+				$media = $prior;
+			}
+			unset( $media );
+			$content = Blocks::convert( json_decode( $rows[ $index ]['content_json'] ), $item['media'], $item['article_key'] );
+			if ( is_wp_error( $content ) ) { return false; }
+			$item['post_content'] = $content['content'];
+		}
+		unset( $item );
+		return hash_equals( $stage['check']['fingerprint'], CsvValidator::fingerprint( $expected, Store::site() ) );
+	}
+
+	/** Read current URLs for display; the saved source/token remains the commit baseline. */
+	public static function display_stage( array $stage ): array {
+		if ( empty( $stage['zip'] ) || 'preview' !== ( $stage['state'] ?? '' ) ) { return $stage; }
+		$rows = Csv::parse( $stage['source'] );
+		if ( is_wp_error( $rows ) ) { return $stage; }
+		$check = CsvValidator::check( $rows, 0, $stage['bindings'] ?? array(), $stage['image_options'] ?? array() );
+		if ( hash_equals( $stage['check']['fingerprint'], $check['fingerprint'] ) || self::media_only_change( $stage, $check, $rows ) ) {
+			$stage['check'] = $check;
+		} else {
+			$check['errors'][] = '確認後に資料・記事・設定の状態が変わっています。ファイルの実在性や設定を確認し、読み込み直してください。';
+			$stage['check'] = $check;
+		}
+		return $stage;
+	}
+
 	/** Lock serializes plugin imports across users. A preview is consumed before any insert. */
 	public static function commit( string $token, bool $confirm_missing = false, bool $confirm_dummy = false ) {
 		if ( ! self::allowed() ) { return new \WP_Error( 'permission', 'CSVを取り込む権限がありません。' ); }
@@ -139,7 +180,7 @@ final class Importer {
 			$rows = Csv::parse( $stage['source'] ); if ( is_wp_error( $rows ) ) { return $rows; }
 			$check = CsvValidator::check( $rows, 0, $stage['bindings'] ?? array(), $stage['image_options'] ?? array() );
 			if ( $check['errors'] ) { return new \WP_Error( 'changed', '確認後にCSVの検証結果が変わりました。' . implode( ' ', $check['errors'] ) ); }
-			if ( ! hash_equals( $stage['check']['fingerprint'], $check['fingerprint'] ) ) { return new \WP_Error( 'changed', '確認後に投稿・分類・権限・品質設定が変更されました。CSVを検証し直してください。' ); }
+			if ( ! hash_equals( $stage['check']['fingerprint'], $check['fingerprint'] ) && ! self::media_only_change( $stage, $check, $rows ) ) { return new \WP_Error( 'changed', '確認後に投稿・分類・権限・品質設定が変更されました。CSVを検証し直してください。' ); }
 			if ( self::dummy( $check ) && ! $confirm_dummy ) { return new \WP_Error( 'dummy', 'ダミー画像で仮配置する内容を確認し、公開前の差し替え確認を承認してください。' ); }
 			if ( in_array( '2', array_column( $rows, 'schema_version' ), true ) && self::missing( $check ) && ! $confirm_missing ) { return new \WP_Error( 'missing', '未登録の画像・PDFがあります。追加するか、未配置の確認用段落を残して下書き登録することを承認してください。' ); }
 			$stage['state'] = 'consumed'; unset( $stage['source'] );

@@ -196,6 +196,9 @@ final class ImportScreen {
 				if ( ! isset( $zip['matches'][ $ref ] ) ) { continue; }
 				$media = $row['media'];
 				echo '<li>' . esc_html( $ref . ' — ' . $zip['matches'][ $ref ] );
+				if ( 'available' === $media['status'] && $media['filename'] !== $zip['matches'][ $ref ] ) {
+					echo ' → ' . esc_html( $media['filename'] ) . '（登録後のファイル）';
+				}
 				if ( ! empty( $media['featured'] ) ) { echo '（アイキャッチ）'; }
 				if ( 'available' === $media['status'] && 'image' === $media['kind'] ) {
 					$thumb = wp_get_attachment_image_url( $media['attachment_id'], 'thumbnail' );
@@ -222,7 +225,7 @@ final class ImportScreen {
 		echo '<details data-aaa-previous-import><summary>' . esc_html( $pending ? '作業途中の取り込みを再開する' : '前回の取り込み結果を見る' ) . '</summary><p>' . esc_html( implode( '、', $titles ) ) . '</p><p>前回の取り込み情報は最大30分間保持します。この画面を開くだけでは、画像の対応付けや作成済み記事を変更しません。</p><p><a class="button" href="' . esc_url( Admin::url( 'import', array( 'stage' => $pending ? 'files' : 'result' ) ) ) . '">' . esc_html( $pending ? '保持中のCSV・画像対応付けを再開する' : '前回の結果を確認する' ) . '</a></p></details>';
 	}
 	public static function render(): void {
-		$stage = Importer::session(); $requested = Views::get( 'stage' ); $state = $stage['state'] ?? '';
+		$stage = Importer::display_stage( Importer::session() ); $requested = Views::get( 'stage' ); $state = $stage['state'] ?? '';
 		$zip_limit = ZipImport::available() ? ZipImport::upload_limit() : 0;
 		$file_label = $zip_limit ? '記事ZIP・CSV' : '記事CSV';
 		$review = 'review' === $requested && 'preview' === $state;
